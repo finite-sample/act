@@ -11,6 +11,7 @@ dependencies = [
     "numpy",
     "pandas",
     "scikit-learn>=1.7.2",
+    "scipy",
     "torch",
 ]
 
@@ -23,7 +24,7 @@ package = false
 [tool.isort]
 profile = "black"
 known_first_party = ["act", "dct"]
-skip_gitignore = true
+extend_skip = ["cache", "data"]
 
 [tool.pytest.ini_options]
 pythonpath = [".", "experiments/dct"]

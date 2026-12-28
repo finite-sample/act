@@ -88,8 +88,8 @@ def frontier(df, key="condition", base="aug"):
 
 def compute(df, base="aug"):
     """Compute comparison: paired change vs `base` in accuracy and agreement,
-    next to training time, training memory and inference passes."""
-    wide = df.pivot_table(
+    next to mean time, driver allocation change and inference passes."""
+    wide = df.pivot(
         index=["condition", "trial"], columns="arm", values=["acc", "agree"]
     )
     cost = df.groupby("arm")[["train_s", "train_mem_mb", "infer_passes"]].mean()

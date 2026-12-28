@@ -1,6 +1,6 @@
-## Dropout-Consistency Training (control for ACT)
+## Dropout-Consistency Training
 
-This is the control experiment for ACT (see the [top-level README](../../README.md)): the same consistency loss, with the noise coming from dropout masks instead of data augmentations. Its negative result is what ACT's mechanism predicts for noise that encodes no invariance of the data.
+This experiment compares consistency across dropout masks with ordinary regularization. It differs from [ACT](../../README.md) in the dataset, architecture and loss. DCT uses squared differences in probabilities on tabular data. ACT uses symmetric KL on images, varying both the augmentation and dropout masks.
 
 Turney (1995) argued that a good learner should produce essentially the same concept when trained on two independent samples from the same distribution. He measured this *stability* as **agreement**: train two models on separate samples and count how often they give the same label on new data. The machine-learning literature now calls the opposite quantity **prediction churn**.
 
@@ -14,20 +14,18 @@ def dct_loss(model, x, y, n_passes=5, lam=1.5):
     return ce + lam * penalty
 ```
 
-**Bottom line.** DCT does make independently trained models agree a little more: +0.4 to +2.2 points of agreement. But **simply raising the dropout rate from 0.3 to 0.5 buys the same amount**, with one forward pass instead of five. DCT never beats ordinary regularization on the stability–accuracy trade-off. The large stability gains the earlier version of this README reported came from a metric that rewards low confidence, plus a results table that was a placeholder.
+**Bottom line.** At λ=5, DCT raised mean agreement by 0.4 to 2.2 percentage points across five samples. Simply raising the dropout rate from 0.3 to 0.5 gave similar average agreement with one forward pass instead of five. On High Noise, DCT was 1.79 points more accurate than higher dropout. That accuracy advantage did not clearly extend to the other four samples.
 
 ### Why you'd expect this (the mechanism)
 
 - **The penalty is the variance of the predictions across dropout masks.** The average squared difference between two independent draws of anything is twice its variance. So the pairwise penalty is 2·Var_mask(p(x)). Fraternal dropout (Zolna et al. 2018) proves the same identity, and `test_pairwise_mse_is_twice_variance_across_masks` checks it numerically.
 - **For a linear layer, that variance is a weighted ridge penalty.** With dropout rate q, the logit's variance across masks is q/(1−q)·Σⱼ wⱼ²xⱼ². That's an L2 penalty on the weights, weighted by the data (Wager, Wang & Liang 2013); `test_linear_dropout_variance_is_weighted_ridge` checks it.
-- **So DCT is a regularizer, not a new source of stability.** Agreement between models trained on different samples measures how much the fit varies from sample to sample, which is the variance term in the bias–variance decomposition. Any regularizer lowers that. Dropout noise is generated inside the model and carries no information about the data, unlike augmentations that encode true invariances. There is no reason to expect DCT to do better than other regularizers at equal accuracy.
-
-The experiment tests exactly that.
+- **The variance within a model is different from disagreement between models.** Models trained on separate samples can give different hard labels even if each is insensitive to dropout. We compare both accuracy and agreement to see what the penalty buys.
 
 ### Design
 
 - **Data:** the notebook's three synthetic datasets (High Noise, Small Sample, High Dim), plus Breast Cancer and a 3,000-row sample of UCI Adult. The old README claimed Adult results; the notebook never ran Adult.
-- **Splits:** 20 trials. Each holds out 30% as a test set and splits the rest into two disjoint halves. Each half trains one model, with its own standardization, and the pair is scored on the test set. Every arm sees the same splits, so differences are paired by trial.
+- **Splits:** 20 trials. Each holds out 30% as a test set and splits the rest into two disjoint halves. Each half trains one model, with its own standardization, and the pair is scored on the test set. On Adult each half also learns its own one-hot encoding, grouping categories observed fewer than 50 times in that half. Every arm sees the same splits, so differences are paired by trial.
 - **Arms:**
 
 | Arm | What it is |
@@ -46,12 +44,12 @@ The experiment tests exactly that.
 
 ### Results
 
-Paired change against `standard`, as mean ± SE over 20 trials:
+Paired change against `standard`, as mean ± SE over 20 trials, in fractions. Each dataset is drawn once, then split repeatedly. Uncertainty here concerns splits and training seeds conditional on those observations.
 
 | Dataset | | Δ accuracy | Δ agreement | Δ soft agreement (old metric) | Δ confidence |
 |---|---|---|---|---|---|
-| Adult | DCT λ=5 | +0.008 ± .002 | +0.018 ± .003 | −0.011 | +0.002 |
-| | **dropout 0.5** | +0.007 ± .002 | **+0.020 ± .004** | +0.113 | −0.019 |
+| Adult | DCT λ=5 | +0.008 ± .001 | +0.021 ± .003 | +0.005 | +0.000 |
+| | **dropout 0.5** | +0.008 ± .001 | **+0.024 ± .002** | +0.097 | −0.020 |
 | High Noise | DCT λ=5 | +0.007 ± .004 | +0.022 ± .006 | +0.038 | −0.021 |
 | | dropout 0.5 | −0.011 ± .003 | +0.015 ± .005 | +0.090 | −0.052 |
 | Small Sample | DCT λ=5 | +0.002 ± .003 | +0.011 ± .007 | +0.020 | −0.008 |
@@ -67,9 +65,9 @@ The notebook's variant, `DCT lam=1.5, CE on pass 1`, lands in the same place: +0
 
 What the table shows:
 
-1. **On hard agreement, DCT sits on the regularization frontier.** Its best setting and a one-line change to the dropout rate give the same gain on every dataset. The one partial exception is High Noise, where DCT keeps accuracy (+0.007) and higher dropout loses a little (−0.011). The intervals overlap, though, so this is suggestive at most.
-2. **The old "soft agreement" metric mostly measures under-confidence.** Weight decay of 1 and dropout of 0.5 raise it by +0.03 to +0.18 just by flattening the predicted probabilities: confidence falls by 0.02 to 0.05. The five-pass arms *raise* confidence and so *lower* soft agreement. Hard agreement doesn't have this confound.
-3. **Running five passes without the penalty does nothing** (Δ agreement ≈ 0). Whatever DCT does comes from the penalty, as expected.
+1. **High Noise stands out on accuracy.** Subtract dropout 0.5 from DCT λ=5 within each split. Accuracy rises by 1.79 percentage points on average (paired 95% t interval +1.16 to +2.42), with gains in 19 of 20 splits. Agreement rises by 0.67 points (−0.34 to +1.67). These are exploratory comparisons on one synthetic sample of 700 observations, with 210 held out per split. The other four accuracy intervals and all five agreement intervals include zero.
+2. **Soft agreement is sensitive to confidence.** For example, on High Dim, raising dropout to 0.5 added 0.183 to soft agreement and 0.012 to hard agreement while lowering confidence by 0.044.
+3. **Five passes without the penalty** changed mean agreement by −0.5 to +0.3 points across samples. The estimates leave room for effects in either direction.
 
 ### Novelty
 
@@ -91,9 +89,12 @@ From the repository root:
 
 ```
 uv sync
-make dct    # results/<dataset>.csv, paired_vs_standard.csv and frontier.png in experiments/dct; ~20 min on 6 cores
+uv run python contrasts.py  # paired intervals from saved trial rows
+make dct    # reuses completed datasets and rebuilds the figure and table
 make ci     # black, isort, flake8, pytest (includes this experiment's tests)
 ```
+
+To fit again without reusing the checked-in CSVs, run `uv run python experiments/dct/experiment.py --out fresh-results` from the repository root with an empty output directory.
 
 ### References
 

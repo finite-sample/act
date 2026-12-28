@@ -66,16 +66,34 @@ def datasets():
     }  # fmt: skip
     adult = fetch_openml("adult", version=2, as_frame=True)
     X, y = adult.data, (adult.target == ">50K").astype(int).to_numpy()
-    cats = X.select_dtypes("category").columns
-    enc = ColumnTransformer(
-        [("cat", OneHotEncoder(min_frequency=50, handle_unknown="infrequent_if_exist",
-                               sparse_output=False), cats)],
-        remainder="passthrough",
-    )  # fmt: skip
     # A 3000-row subsample keeps Adult at the scale of the other datasets.
     idx = np.random.default_rng(0).choice(len(X), 3000, replace=False)
-    out["Adult (3k)"] = (enc.fit_transform(X.iloc[idx]).astype(float), y[idx])
+    out["Adult (3k)"] = (X.iloc[idx], y[idx])
     return out
+
+
+def prepare_half(train, test):
+    """Learn both rare-category grouping and scaling from one half only."""
+    if isinstance(train, pd.DataFrame):
+        cats = train.select_dtypes("category").columns
+        encoder = ColumnTransformer(
+            [
+                (
+                    "cat",
+                    OneHotEncoder(
+                        min_frequency=50,
+                        handle_unknown="infrequent_if_exist",
+                        sparse_output=False,
+                    ),
+                    cats,
+                )
+            ],
+            remainder="passthrough",
+        )
+        train = encoder.fit_transform(train).astype(float)
+        test = encoder.transform(test).astype(float)
+    scaler = StandardScaler().fit(train)
+    return scaler.transform(train), scaler.transform(test)
 
 
 def one_trial(X, y, trial):
@@ -84,15 +102,21 @@ def one_trial(X, y, trial):
     # Scale on each half's own data: the two models must not share information.
     halves = []
     for Xh, yh in ((X1, y1), (X2, y2)):
-        sc = StandardScaler().fit(Xh)
-        halves.append((sc, torch.tensor(sc.transform(Xh)).float(), torch.tensor(yh)))
+        train_x, test_x = prepare_half(Xh, Xte)
+        halves.append(
+            (
+                torch.tensor(train_x).float(),
+                torch.tensor(yh),
+                torch.tensor(test_x).float(),
+            )
+        )
     torch.set_num_threads(1)
     rows = []
     for arm, cfg in ARMS.items():
         probs = []
-        for h, (sc, Xh, yh) in enumerate(halves):
+        for h, (Xh, yh, test_x) in enumerate(halves):
             model = train(Xh, yh, **cfg, epochs=EPOCHS, seed=1000 * trial + h)
-            probs.append(predict_proba(model, torch.tensor(sc.transform(Xte)).float()))
+            probs.append(predict_proba(model, test_x))
         rows.append(dict(arm=arm, trial=trial) | pair_metrics(*probs, yte))
     return rows
 

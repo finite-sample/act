@@ -8,10 +8,10 @@ labels). Every arm sees the same pools for a given trial, so arms are paired.
 Arms:
   no-aug            1 view, the original notebook's baseline
   aug               k = 4 augmented views, CE only (same compute as ACT)
-  aug + wd=w        same, AdamW weight decay w: the generic-regularisation frontier
+  aug + wd=w        same, AdamW weight decay w: the generic-regularization frontier
   ACT lam=l         k = 4 views, CE + l * symmetric KL between views
   aug + label smooth / min-entropy
-                    the churn literature's own regularisers (Bahri & Jiang
+                    the churn literature's own regularizers (Bahri & Jiang
                     2021; Bhojanapalli et al. 2021), same views and compute
 
 Each (condition, arm, trial) result is cached on disk by joblib.Memory, so an
@@ -137,8 +137,8 @@ def fit_predictor(spec, X, Y, seed, device):
 def run_extra(cond, arm, trial):
     """As run_pair, plus training wall-clock and MPS memory per half.
 
-    Memory is the driver allocation after training minus before. MPS keeps
-    freed blocks cached, so after empty_cache() this approximates the peak."""
+    Memory is the change in driver allocation between snapshots. Temporary
+    allocations can be released before the second snapshot."""
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     (Xtr, ytr), (Xte, yte) = load_cifar()
     halves = make_pool(ytr, trial, CONDITIONS[cond])
@@ -157,6 +157,7 @@ def run_extra(cond, arm, trial):
             mem.append((torch.mps.driver_allocated_memory() - base) / 2**20)
         secs.append(time.perf_counter() - t0)
         probs.append(predict(Xte))
+        del predict
     m = {k: float(v) for k, v in pair_metrics(*probs, yte.numpy()).items()}
     return m | dict(
         train_s=float(np.mean(secs)),
