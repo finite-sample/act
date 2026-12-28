@@ -56,10 +56,9 @@ def frontier(df, key="dataset", base="standard"):
     sits above the blue points at the same x.
     """
     cells = list(df[key].unique())
-    fig, axes = plt.subplots(
-        1, len(cells), figsize=(4.6 * len(cells), 4.4), squeeze=False
-    )
-    for ax, cell in zip(axes[0], cells):
+    rows = (len(cells) + 3) // 3
+    fig, axes = plt.subplots(rows, 3, figsize=(12, 3.8 * rows), squeeze=False)
+    for ax, cell in zip(axes.flat, cells):
         wide = df[df[key] == cell].set_index(["trial", "arm"])[["acc", "agree"]]
         wide = wide.unstack("arm")
         for arm in COLORS:
@@ -74,14 +73,19 @@ def frontier(df, key="dataset", base="standard"):
         ax.axhline(0, color="#c3c2b7", lw=1)
         ax.axvline(0, color="#c3c2b7", lw=1)
         ax.set_title(cell)
+        ax.locator_params(axis="x", nbins=4)
         ax.set_xlabel(f"Δ test accuracy vs {base}")
         ax.grid(alpha=0.25, lw=0.5)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
-    axes[0, 0].set_ylabel(f"Δ agreement vs {base} (±2 paired SE)")
+    for axis in axes[:, 0]:
+        axis.set_ylabel(f"Δ agreement vs {base} (±2 paired SE)")
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False, fontsize=8)
-    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    for ax in axes.flat[len(cells) :]:
+        ax.axis("off")
+    labels = [label.replace("lam=", "λ=") for label in labels]
+    axes.flat[-1].legend(handles, labels, loc="center", frameon=False, fontsize=10)
+    fig.tight_layout()
     fig.savefig(RESULTS / "frontier.png", dpi=130)
     plt.close(fig)
 

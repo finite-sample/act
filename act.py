@@ -65,6 +65,8 @@ def augment(x, gen, pad=4):
 
 def symmetric_kl(logits):
     """Mean over view pairs of 0.5 [KL(p_i||p_j) + KL(p_j||p_i)], batch-averaged."""
+    if len(logits) < 2:
+        raise ValueError("The consistency penalty requires at least two views")
     logp = [F.log_softmax(z, dim=1) for z in logits]
     total, pairs = 0.0, 0
     for i in range(len(logp)):
@@ -85,8 +87,9 @@ def mean_entropy(logits):
 def act_loss(model, x, y, k, lam, gen, smooth=0.0, ent=0.0, aug=None):
     """CE (optionally label-smoothed) averaged over k views, + lam * view
     disagreement, + ent * prediction entropy. ent > 0 is the minimum-entropy
-    churn regulariser of Bhojanapalli et al. (2021); smooth is label smoothing,
-    the basis of Bahri & Jiang's (2021) churn method. Views are augmented
+    churn regularizer of Bhojanapalli et al. (2021); smooth is label smoothing,
+    the basis of Bahri & Jiang's (2021) churn method. In training mode each
+    forward pass also samples a new dropout mask. Views are augmented
     unless aug is False; by default a single view is the raw image."""
     aug = k > 1 if aug is None else aug
     views = [augment(x, gen) for _ in range(k)] if aug else [x] * k
@@ -173,8 +176,8 @@ def pair_metrics(p1, p2, y, num_classes=10):
     Hard agreement is mechanically tied to accuracy: it is at least
     a1 + a2 - 1, and if the two models' errors were independent and uniform
     over wrong classes it would be a1 a2 + (1-a1)(1-a2)/(K-1). `excess_agree`
-    is agreement above that independence benchmark, i.e. how correlated the
-    models are beyond what their accuracies force. `soft_agree` is the
+    is agreement above that benchmark. Shared hard examples or nonuniform
+    errors can also move this difference. `soft_agree` is the
     original exp(-symmetric KL), which also rises when both models are merely
     less confident.
     """

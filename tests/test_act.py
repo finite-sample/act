@@ -125,3 +125,27 @@ def test_ensemble_averages_member_probabilities():
     models, x = [SmallCNN(), SmallCNN()], torch.randn(5, 3, 32, 32)
     ref = (predict_proba(models[0], x) + predict_proba(models[1], x)) / 2
     np.testing.assert_allclose(predict_proba_ensemble(models, x), ref, rtol=1e-6)
+
+
+def test_identical_inputs_still_get_a_dropout_penalty():
+    torch.manual_seed(0)
+    model = SmallCNN()
+    x = torch.randn(12, 3, 32, 32)
+    y = torch.arange(12) % 10
+
+    def loss(lam):
+        torch.manual_seed(7)
+        return act_loss(
+            model, x, y, 4, lam, torch.Generator().manual_seed(7), aug=False
+        )
+
+    with torch.no_grad():
+        model.train()
+        assert loss(1) > loss(0)
+        model.eval()
+        assert loss(1) == loss(0)
+
+
+def test_consistency_requires_a_pair():
+    with pytest.raises(ValueError, match="two"):
+        symmetric_kl([torch.zeros(1, 2)])
