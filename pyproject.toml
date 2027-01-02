@@ -3,7 +3,7 @@ name = "act"
 version = "0.1.0"
 description = "Does augmentation-consistency training make independently trained models agree more? A frontier comparison on CIFAR-10."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.14"
 dependencies = [
     "datasets>=5.1.0",
     "joblib>=1.6.0",
