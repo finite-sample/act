@@ -11,7 +11,7 @@ test:
 ci: lint test
 
 ci-docker:
-	docker run --rm -v "$(CURDIR)":/src -w /src python:3.12-slim \
+	docker run --rm -v "$(CURDIR)":/src -w /src python:3.14-slim \
 		sh -c "pip install -q uv && export UV_PROJECT_ENVIRONMENT=/tmp/venv && \
 		uv run black --check . && uv run isort --check-only . && \
 		uv run flake8 . && uv run pytest -q"
